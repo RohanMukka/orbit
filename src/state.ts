@@ -70,6 +70,13 @@ export interface Store {
   night: boolean
   spin: boolean
   chapter: number
+  /**
+   * Position along the chapter list as a float: a whole number while a chapter
+   * is pinned, sliding to the next across the gap between them. The camera cuts
+   * its shots against this rather than against raw scroll progress, so the shot
+   * holds for exactly as long as the copy does.
+   */
+  chapterFloat: number
   progress: number
   scrollVelocity: number
   loaded: boolean
@@ -95,6 +102,7 @@ let state: Store = {
   night: false,
   spin: true,
   chapter: 0,
+  chapterFloat: 0,
   progress: 0,
   scrollVelocity: 0,
   loaded: false,

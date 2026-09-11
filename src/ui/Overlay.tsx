@@ -257,6 +257,7 @@ function Boot() {
 
 import { Cursor } from './Cursor'
 import { SplitText } from './SplitText'
+import { stageRef } from './pin'
 
 export function Overlay() {
   const chapter = useStore((s) => s.chapter)
@@ -281,19 +282,30 @@ export function Overlay() {
   useEffect(() => setMounted(true), [])
 
   /**
-   * The kinetic tilt is written straight to the node's style rather than kept
+   * The kinetic tilt is written straight to the nodes' styles rather than kept
    * in React state. Subscribing this component to scrollVelocity re-rendered
    * the entire overlay — every chapter, every SplitText span, the configurator
    * — on every frame of every scroll, to move one element. The transform is a
    * compositor-only property, so setting it here skips reconciliation entirely.
+   *
+   * It goes on the panes themselves, one viewport tall each, and not on the
+   * scroller that holds them. A perspective rotation scales with the distance
+   * from its own transform-origin, and .scroll is as tall as the document: at
+   * half a degree the top of an eight-screen page swings 130px sideways of
+   * where it belongs, which is a lurch, not a tilt. The same arithmetic on a
+   * viewport-tall pane moves it by four. (perspective() also has to come first
+   * in the list, or the z-push ahead of it is projected by nothing and does
+   * literally nothing, which is what the "UI pushes forward under braking"
+   * transform had been doing.)
    */
-  const scrollRef = useRef<HTMLDivElement>(null)
+  const kineticRef = useRef<HTMLElement[]>([])
   useEffect(() => {
     let raf = 0
+    let last = ''
     const apply = () => {
       raf = 0
-      const el = scrollRef.current
-      if (!el) return
+      const els = kineticRef.current
+      if (!els.length) return
       const s = peek()
       const v = s.scrollVelocity || 0
       const vel = Math.abs(v)
@@ -309,13 +321,18 @@ export function Overlay() {
       const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
       const rotX = s.launching ? 2 : clamp(v * -0.008, -0.5, 0.5)
       const zPush = s.launching ? -50 : clamp(v * 0.04, -3, 3)
-      el.style.transform =
-        `translate3d(${rattleX}px, ${rattleY}px, ${zPush}px) scale(${s.launching ? 1.03 : 1})` +
-        ` perspective(1000px) rotateX(${rotX}deg) translateY(${s.launching ? -1 : 0}%)`
+      const next =
+        `perspective(1000px) translate3d(${rattleX}px, ${rattleY}px, ${zPush}px)` +
+        ` rotateX(${rotX}deg) scale(${s.launching ? 1.03 : 1})` +
+        ` translateY(${s.launching ? -1 : 0}%)`
+      if (next === last) return
+      last = next
+      for (const el of els) el.style.transform = next
     }
     const schedule = () => {
       if (!raf) raf = requestAnimationFrame(apply)
     }
+    kineticRef.current = Array.from(document.querySelectorAll<HTMLElement>('.kinetic'))
     apply()
     const unsub = subscribe(schedule)
     return () => {
@@ -363,33 +380,43 @@ export function Overlay() {
             <Telemetry />
             <Configurator />
 
-            <div className="scroll" ref={scrollRef}>
+            <div className="scroll">
+              {/*
+                One section per chapter, each a viewport-high sticky stage
+                inside a taller shell. The stage is what holds the copy still
+                in the middle of the frame while you read it; the shell's
+                surplus height is how long it holds. Both the fade and the
+                is-active class are written by updateChapters() from the
+                stage's measured position — see ui/pin.ts.
+              */}
               {CHAPTERS.map((c, i) => (
                 <section
                   key={c.index}
-                  className={`chapter ${i % 2 === 1 ? 'chapter--right' : ''} ${i === chapter ? 'is-active' : ''}`}
+                  className={`chapter ${i % 2 === 1 ? 'chapter--right' : ''}`}
                 >
-                  <div className={`copy ${i % 2 === 1 ? 'copy--right' : ''}`}>
-                    <span className="micro copy__idx">
-                      <i /> {c.index} — {c.label}
-                    </span>
-                    <h2>
-                      <SplitText delayOffset={0.1}>{c.title}</SplitText>
-                    </h2>
-                    <p>
-                      <SplitText delayOffset={0.3}>{c.body}</SplitText>
-                    </p>
-                    {c.note && (
-                      <span className="cue">
-                        {c.note}
-                        <b />
+                  <div className="chapter__stage kinetic" ref={stageRef(i)}>
+                    <div className={`copy ${i % 2 === 1 ? 'copy--right' : ''}`}>
+                      <span className="micro copy__idx">
+                        <i /> {c.index} — {c.label}
                       </span>
-                    )}
+                      <h2>
+                        <SplitText delayOffset={0.1}>{c.title}</SplitText>
+                      </h2>
+                      <p>
+                        <SplitText delayOffset={0.3}>{c.body}</SplitText>
+                      </p>
+                      {c.note && (
+                        <span className="cue">
+                          {c.note}
+                          <b />
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </section>
               ))}
               <footer className="outro">
-                <div className="outro__inner">
+                <div className="outro__inner kinetic">
                   <h3>ORBIT</h3>
                   <div className="outro__grid">
                     <div>

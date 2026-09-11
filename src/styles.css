@@ -11,6 +11,11 @@
     "Segoe UI Variable Display", "Segoe UI", Roboto, system-ui, -apple-system, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Roboto Mono", monospace;
   --edge: clamp(18px, 3.4vw, 44px);
+  /* How long each chapter holds pinned, over and above the viewport it
+     occupies. The gap between two pins is always exactly one viewport — that
+     is how far a stage has to travel to hand over — so this is the only dial
+     for how much of the page is reading and how much is camera move. */
+  --dwell: 55svh;
 }
 
 * { box-sizing: border-box; }
@@ -130,20 +135,31 @@ button, a, .design__handle, .swatch, .chip { cursor: none; }
 /* ── chapters ────────────────────────────────────────────────────────────── */
 .scroll { position: relative; z-index: 2; pointer-events: none; }
 
+/* Each chapter is a shell one viewport tall plus the dwell it holds for, and
+   a sticky stage exactly one viewport tall inside it. The copy is centred in
+   the stage, so while the stage is pinned the copy sits dead centre of the
+   frame and stays there — the surplus height is reading time, not drift. */
 .chapter {
-  min-height: 100svh;
+  position: relative;
+  height: calc(100svh + var(--dwell));
+}
+.chapter__stage {
+  position: sticky;
+  top: 0;
+  height: 100svh;
   display: flex;
   align-items: center;
   /* keep the copy clear of the telemetry block on short viewports */
   padding: 0 var(--edge) 130px;
-  position: relative;
+  /* Written every frame from the stage's distance out of its pin; see ui/pin.ts. */
+  opacity: var(--o, 0);
 }
 
 /* Scrim: the car passes behind the copy, so give the type something to sit on.
    The gradient has to still be dark where the text *starts*, not only at the
    edge of the viewport — the copy column is inset, so a band that fades by then
    leaves the first half of every line sitting on bare bodywork. */
-.chapter::before {
+.chapter__stage::before {
   content: "";
   position: absolute;
   inset: 0 auto 0 0;
@@ -155,11 +171,9 @@ button, a, .design__handle, .swatch, .chip { cursor: none; }
     rgba(5, 6, 10, 0.62) 78%,
     transparent 100%
   );
-  opacity: 0;
-  transition: opacity 0.8s ease;
   pointer-events: none;
 }
-.chapter--right::before {
+.chapter--right .chapter__stage::before {
   inset: 0 0 0 auto;
   background: linear-gradient(
     270deg,
@@ -169,16 +183,14 @@ button, a, .design__handle, .swatch, .chip { cursor: none; }
     transparent 100%
   );
 }
-.chapter.is-active::before { opacity: 1; }
 .copy {
   position: relative;
   max-width: 30rem;
-  opacity: 0;
-  transition: opacity 0.8s ease;
+  /* Written alongside --o; see ui/pin.ts. */
+  transform: translateY(var(--shift, 0px));
 }
 /* Right-hand chapters have to clear the configurator panel. */
 .copy--right { margin-left: auto; text-align: right; margin-right: 300px; }
-.is-active .copy { opacity: 1; }
 
 /* ── Split Text Stagger ── */
 .split-text { display: inline; }
@@ -490,9 +502,12 @@ button, a, .design__handle, .swatch, .chip { cursor: none; }
   .chips--wide { margin-top: 9px; }
   .chip { white-space: nowrap; }
   .copy, .copy--right { max-width: none; text-align: left; margin: 0; }
-  .chapter::before, .chapter--right::before { width: 100%; background: linear-gradient(180deg, rgba(5, 6, 10, 0.86) 30%, transparent 100%); }
+  .chapter__stage::before, .chapter--right .chapter__stage::before {
+    width: 100%;
+    background: linear-gradient(180deg, rgba(5, 6, 10, 0.86) 30%, transparent 100%);
+  }
   .copy--right p { margin-left: 0; }
-  .chapter { align-items: flex-start; padding-top: 15svh; }
+  .chapter__stage { align-items: flex-start; padding-top: 13svh; }
   .outro { padding-bottom: 210px; }
   .outro__inner { max-width: none; }
   .outro__foot { flex-direction: column; gap: 6px; }
@@ -501,7 +516,6 @@ button, a, .design__handle, .swatch, .chip { cursor: none; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .cue b, .boot__line i { animation: none; }
-  .copy { transition: none; }
 }
 
 /* ── design mode ─────────────────────────────────────────────────────────── */

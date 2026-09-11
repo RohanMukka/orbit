@@ -34,15 +34,6 @@ const HALF_WIDTH = 1.12
 // Wide enough to also swallow the idle drift, which is +/- 0.22 in world x.
 const EDGE_MARGIN = 0.58
 
-/**
- * The page is one section per chapter plus the outro, so chapter i is centred
- * in the viewport at progress i / (sections - 1) — not i / (chapters - 1).
- * Getting this wrong slides every chapter's copy out of frame.
- */
-export const SECTIONS = SHOTS.length + 1
-export const chapterFloat = (progress: number) =>
-  Math.min(SHOTS.length - 1, Math.max(0, progress * (SECTIONS - 1)))
-
 const nextPos = new THREE.Vector3()
 const nextTarget = new THREE.Vector3()
 const scratch = new THREE.Vector3()
@@ -76,7 +67,13 @@ export function Rig() {
       return
     }
     const s = peek()
-    const p = chapterFloat(s.progress)
+    /**
+     * Driven by where the chapter stages actually are, not by raw scroll
+     * progress. The shot therefore holds for exactly as long as the copy is
+     * pinned and travels only across the gap between two chapters — which is
+     * also the only stretch of the page with nothing to read.
+     */
+    const p = Math.min(SHOTS.length - 1, Math.max(0, s.chapterFloat))
     const i = Math.min(SHOTS.length - 2, Math.floor(p))
     const t = smootherstep(Math.min(1, Math.max(0, p - i)))
     const a = SHOTS[i]

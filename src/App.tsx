@@ -5,7 +5,7 @@ import * as THREE from 'three'
 import { Car } from './car/Car'
 import { Studio } from './scene/Studio'
 import { ScannerLight } from './scene/ScannerLight'
-import { Rig, SHOTS, chapterFloat } from './scene/Rig'
+import { Rig, SHOTS } from './scene/Rig'
 import { Effects } from './scene/Effects'
 import { Hyperspace } from './scene/Hyperspace'
 import { Exhaust } from './scene/Exhaust'
@@ -15,6 +15,7 @@ import { CyberDust } from './scene/Dust'
 import { TireSmoke } from './scene/TireSmoke'
 import { FloorDust } from './scene/FloorDust'
 import { Overlay } from './ui/Overlay'
+import { updateChapters, remeasure } from './ui/pin'
 import { set, peek, viewLocked, useStore } from './state'
 import * as audio from './audio'
 import Lenis from 'lenis'
@@ -51,33 +52,19 @@ function useScrollDriver() {
      */
     let velRaw = 0
     let velSmooth = 0
-
-    const read = (e: any) => {
-      const scroll = e.scroll
+    lenis.on('scroll', (e: { velocity: number }) => {
       velRaw = e.velocity
-      const max = document.documentElement.scrollHeight - window.innerHeight
-      const progress = max > 0 ? Math.min(1, Math.max(0, scroll / max)) : 0
-      const chapter = Math.round(chapterFloat(progress))
-      const prev = peek()
-      if (chapter !== prev.chapter) {
-        audio.setNight(chapter === SHOTS.length - 1)
-        set({
-          chapter,
-          night: chapter === SHOTS.length - 1,
-          spin: chapter >= 1,
-          // chapter 02 is about how the body is built — show the blueprint
-          ...(viewLocked ? null : { view: chapter === 1 ? ('wire' as const) : ('render' as const) }),
-        })
-      }
-      set({ progress, entered: progress > 0.01 || prev.entered })
-      audio.setScroll(progress)
-      if (prev.rain) {
-        audio.updateRain(prev.launching ? 500 : velSmooth)
-      }
-    }
+    })
 
-    lenis.on('scroll', read)
-
+    /**
+     * Everything except velocity is read from the document itself, once a
+     * frame, rather than from Lenis's scroll event. The event only fires while
+     * Lenis is animating, so anything that moves the page another way — a
+     * keyboard Home/End, a fragment link, a restored scroll position, a
+     * programmatic scrollTo — used to leave the whole site frozen on the last
+     * position Lenis happened to report: right chapter on screen, wrong camera,
+     * wrong copy, wrong readout.
+     */
     let rafId = 0
     let lastT = 0
     /**
@@ -101,16 +88,53 @@ function useScrollDriver() {
       velRaw *= k
       velSmooth += (velRaw - velSmooth) * (1 - k)
       if (Math.abs(velSmooth) < 0.05) velSmooth = 0
-      set({ scrollVelocity: velSmooth })
+
+      const vh = window.innerHeight
+      const scroll = window.scrollY
+      const max = document.documentElement.scrollHeight - vh
+      const progress = max > 0 ? Math.min(1, Math.max(0, scroll / max)) : 0
+      const prev = peek()
+      const cs = updateChapters(scroll, vh)
+      const chapter = cs ? cs.index : prev.chapter
+
+      /**
+       * The chapter script writes night, spin and view once, on the frame the
+       * chapter turns over — never continuously. They are also the configurator's
+       * switches, and a visitor who flicks the lights on mid-chapter is entitled
+       * to keep them on until the story next has an opinion.
+       */
+      if (chapter !== prev.chapter) {
+        const night = chapter === SHOTS.length - 1
+        audio.setNight(night)
+        set({
+          night,
+          spin: chapter >= 1,
+          // chapter 02 is about how the body is built — show the blueprint
+          ...(viewLocked ? null : { view: chapter === 1 ? ('wire' as const) : ('render' as const) }),
+        })
+      }
+      set({
+        progress,
+        scrollVelocity: velSmooth,
+        chapter,
+        chapterFloat: cs ? cs.float : prev.chapterFloat,
+        entered: progress > 0.01 || prev.entered,
+      })
+      if (progress !== prev.progress) audio.setScroll(progress)
+      if (prev.rain) audio.updateRain(prev.launching ? 500 : velSmooth)
+
       rafId = requestAnimationFrame(raf)
     }
     rafId = requestAnimationFrame(raf)
 
-    // Trigger an initial read
-    read({ scroll: window.scrollY, velocity: 0 })
+    // The pinned stages are measured in page coordinates, so anything that
+    // reflows the page invalidates them.
+    const onResize = () => remeasure()
+    window.addEventListener('resize', onResize)
 
     return () => {
       cancelAnimationFrame(rafId)
+      window.removeEventListener('resize', onResize)
       lenis.destroy()
     }
   }, [])
